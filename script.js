@@ -1,5 +1,5 @@
-// Практична робота №12 — Canvas-графік динаміки настрою, варіант 3: трекер настрою.
-// Практикум 11 — IndexedDB замість localStorage; дані для графіка беремо з того самого масиву записів.
+// Практична робота №13 — SPA і клієнтська маршрутизація (hash-based), варіант 3: трекер настрою.
+// Практикум 12 — Canvas-графік, 11 — IndexedDB, 10 — Vue; усе це тепер працює як «сторінки» одного застосунку.
 // Практикум 10 — бібліотеки й фреймворки (Vue 3).
 // Вибрано Vue 3 (CDN, без збірки): шаблон близький до звичайного HTML, не потрібні JSX і Babel,
 // а computed-властивості точно відповідають завданню про похідне значення emoji.
@@ -24,6 +24,14 @@ const moodInput = document.querySelector('#mood-value');
 const noteInput = document.querySelector('#mood-note');
 const moodError = document.querySelector('#mood-error');
 const noteCounter = document.querySelector('#note-counter');
+const saveStatus = document.querySelector('#save-status');
+
+// Сторінка «Статистика»: поля періоду «від/до», кнопка скидання та місце для результатів.
+const statsFrom = document.querySelector('#stats-from');
+const statsTo = document.querySelector('#stats-to');
+const statsReset = document.querySelector('#stats-reset');
+const statsMessage = document.querySelector('#stats-message');
+const statsList = document.querySelector('#stats-list');
 
 // Назви рівнів настрою 1–5 (індекс = рівень − 1) і відповідні ключі для CSS-класів.
 const MOOD_LABELS = ['Жахливий', 'Поганий', 'Нейтральний', 'Добрий', 'Чудовий'];
@@ -102,6 +110,9 @@ function updateSummary(records) {
     `Середній настрій: ${average.toFixed(2)} (${moodToLabel(Math.round(average))})`;
 }
 
+// Емодзі рівнів настрою 1–5 (індекс = рівень − 1).
+const MOOD_EMOJIS = ['😢', '🙁', '😐', '🙂', '😄'];
+
 // ===== Практикум 10: Vue 3 =====
 
 // Компонент одного запису. Дані приходять через props, глобальних змінних компонент не читає.
@@ -109,13 +120,14 @@ function updateSummary(records) {
 // і ніде окремо не зберігаються, тому не можуть розійтися з числом настрою.
 const MoodEntry = {
   props: {
+    entryId: { type: Number, required: true },
     date: { type: String, required: true },
     mood: { type: Number, required: true },
     note: { type: String, default: '' }
   },
   computed: {
     emoji() {
-      return ['😢', '🙁', '😐', '🙂', '😄'][this.mood - 1] ?? '❔';
+      return MOOD_EMOJIS[this.mood - 1] ?? '❔';
     },
     label() {
       return moodToLabel(this.mood);
@@ -134,6 +146,7 @@ const MoodEntry = {
       </span>
       <h3>{{ prettyDate }}</h3>
       <p>{{ note || 'Без нотатки' }}</p>
+      <a class="card__link" :href="'#/history/' + entryId" data-link>Деталі запису →</a>
     </article>`
 };
 
@@ -330,9 +343,17 @@ function updateChart(records) {
   }
 
   const summary = chartRecords.map(r => `${formatDate(r.date)} — ${r.mood}`).join('; ');
+  const isVisible = chartCanvas.getClientRects().length > 0; // полотно видно лише на сторінці «Статистика»
   chartCaption.textContent = `Показано останніх записів: ${chartRecords.length} з ${records.length}. Рівні: 1 — жахливий, 5 — чудовий.`;
   chartCanvas.setAttribute('aria-label', `Графік динаміки настрою. ${summary}`);
-  animateChart();
+
+  // Поки сторінка «Статистика» не відкрита, анімацію не запускаємо: малюємо готовий кадр.
+  // Сама анімація запускається при вході на маршрут /stats.
+  if (isVisible) {
+    animateChart();
+  } else {
+    drawChartFrame(1);
+  }
 }
 
 // Керування: вибір кількості записів, повтор анімації та підказка при наведенні миші на точку.
@@ -368,6 +389,52 @@ chartCanvas.addEventListener('mouseleave', () => {
     chartHoverIndex = -1;
     drawChartFrame(1);
   }
+});
+
+// ===== Практикум 13: статистика за період (обчислення з практикуму 6) =====
+
+// Показує середній настрій та інші підсумки за вибраний період «від — до».
+// Порожнє поле означає, що межі немає. Дати в форматі YYYY-MM-DD порівнюються як рядки.
+function updateStatsResult(records) {
+  const from = statsFrom.value;
+  const to = statsTo.value;
+  statsList.replaceChildren();
+  statsMessage.classList.remove('is-error');
+
+  if (from && to && from > to) {
+    statsMessage.textContent = 'Початкова дата пізніша за кінцеву: змініть період.';
+    statsMessage.classList.add('is-error');
+    return;
+  }
+
+  const selected = records.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
+  if (selected.length === 0) {
+    statsMessage.textContent = 'У вибраному періоді записів немає.';
+    return;
+  }
+
+  const average = averageMood(selected);
+  const moods = selected.map(r => r.mood);
+  statsMessage.textContent = from || to ? 'Підсумок за вибраний період:' : 'Підсумок за весь час:';
+
+  [
+    `Кількість записів: ${selected.length}`,
+    `Середній настрій: ${average.toFixed(2)} (${moodToLabel(Math.round(average))})`,
+    `Найвищий настрій: ${Math.max(...moods)} — ${moodToLabel(Math.max(...moods))}`,
+    `Найнижчий настрій: ${Math.min(...moods)} — ${moodToLabel(Math.min(...moods))}`
+  ].forEach(text => {
+    const item = document.createElement('li');
+    item.textContent = text;
+    statsList.append(item);
+  });
+}
+
+statsFrom.addEventListener('input', () => updateStatsResult(vm.entries));
+statsTo.addEventListener('input', () => updateStatsResult(vm.entries));
+statsReset.addEventListener('click', () => {
+  statsFrom.value = '';
+  statsTo.value = '';
+  updateStatsResult(vm.entries);
 });
 
 // ===== Практикум 11, етап 2: IndexedDB =====
@@ -434,6 +501,17 @@ async function getAllItems() {
   });
 }
 
+// Читання одного запису за ключем id (для сторінки деталей); якщо запису немає — повертає undefined.
+async function getItem(id) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const request = tx.objectStore(STORE_NAME).get(id);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
 // Оновлення наявного запису (той самий id — без дубліката).
 const updateItem = addItem;
 
@@ -495,6 +573,7 @@ const app = Vue.createApp({
       handler(records) {
         updateSummary(records);
         updateChart(records); // нові дані → графік малюється заново
+        updateStatsResult(records); // і підсумок за період на сторінці «Статистика»
       },
       deep: true,
       immediate: true
@@ -567,6 +646,9 @@ function validateMood() {
 
 moodInput.addEventListener('input', validateMood);
 
+// Повідомлення «Запис збережено» ховаємо, щойно користувач починає вводити новий запис.
+form.addEventListener('input', () => { saveStatus.hidden = true; });
+
 // Лічильник символів нотатки: оновлюється на кожне натискання клавіші (подія input).
 function updateNoteCounter() {
   const left = noteInput.maxLength - noteInput.value.length;
@@ -593,6 +675,9 @@ form.addEventListener('submit', async event => {
   form.reset();
   validateMood();
   updateNoteCounter();
+
+  // Список тепер на іншій сторінці, тому підтверджуємо збереження й даємо посилання на історію.
+  saveStatus.hidden = Boolean(vm.storageError);
   console.log('Додано запис:', newEntry);
 });
 
@@ -653,10 +738,10 @@ async function loadRemoteEntries() {
 }
 
 refreshButton.addEventListener('click', loadRemoteEntries);
-loadRemoteEntries();
+// Перше завантаження записів із сервера виконується при першому відкритті сторінки /server (див. маршрутизатор).
 
 // Контрольний вивід у консоль (як у практикумі 6) — після завантаження записів із бази.
-vm.init().then(() => {
+const dataReady = vm.init().then(() => {
   if (vm.entries.length === 0) return;
   const average = averageMood(vm.entries);
   console.log(`Середній настрій за ${vm.entries.length} днів: ${average.toFixed(2)}`);
@@ -666,3 +751,205 @@ vm.init().then(() => {
     console.log('Підсумок: важкий тиждень');
   }
 });
+
+
+// ===== Практикум 13: SPA — клієнтська маршрутизація =====
+
+// Підхід: hash-based роутинг (location.hash). Адреса сторінки живе після «#», не надсилається на сервер,
+// тому застосунок працює і через Live Server, і просто з file://. Усі «сторінки» рендеряться в один
+// контейнер <main id="app">, браузер не робить нових запитів документа.
+const pageContainer = document.querySelector('#app');
+const navLinks = document.querySelectorAll('nav a[data-link]');
+
+// Готові «сторінки», що живуть у прихованому сховищі #view-store. Їх елементи створено один раз,
+// тому поля форми, період статистики й вміст списків зберігаються при переході між маршрутами
+// (незбережений текст у формі не скидається).
+const views = {
+  home: document.querySelector('#add-mood'),
+  history: document.querySelector('#history'),
+  stats: document.querySelector('#stats-view'),
+  remote: document.querySelector('#remote')
+};
+
+let renderToken = 0;      // номер поточного рендеру: відсікає застарілі асинхронні сторінки
+let remoteLoaded = false; // сторінка /server завантажує дані при першому відкритті
+
+// Показує готовий елемент у контейнері сторінки (попередній вміст прибирається).
+function showView(element) {
+  pageContainer.replaceChildren(element);
+}
+
+// Допоміжна функція: елемент із текстом і необов'язковим класом.
+function makeElement(tag, text, className) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+// Посилання, яке обробляє маршрутизатор (атрибут data-link).
+function makeLink(text, path) {
+  const link = makeElement('a', text);
+  link.href = `#${path}`;
+  link.dataset.link = '';
+  return link;
+}
+
+// Сторінка «Головна»: форма швидкого додавання запису (той самий елемент, що й раніше).
+function renderHome() {
+  showView(views.home);
+}
+
+// Сторінка «Історія»: повний список записів. Vue-компонент MoodEntry (практикум 10) уже змонтовано
+// в цей елемент, а дані в ньому — з IndexedDB (практикум 11).
+function renderHistory() {
+  showView(views.history);
+}
+
+// Сторінка «Статистика»: середнє за період (практикум 6) і Canvas-графік (практикум 12).
+function renderStats() {
+  showView(views.stats);
+  updateStatsResult(vm.entries);
+  if (chartRecords.length > 0) animateChart();
+}
+
+// Сторінка «Із сервера» (практикум 9): запит виконується при першому відкритті, далі — за кнопкою «Оновити».
+function renderRemote() {
+  showView(views.remote);
+  if (!remoteLoaded) {
+    remoteLoaded = true;
+    loadRemoteEntries();
+  }
+}
+
+// Сторінка деталей /history/:id: шукаємо запис за ключем в IndexedDB і показуємо саме його.
+// Картку виводимо тією ж функцією renderCards, що й списки (практикум 7).
+async function renderEntryDetail({ id }) {
+  const token = renderToken;
+  const section = document.createElement('section');
+  section.append(makeElement('h2', 'Запис настрою'), makeElement('p', 'Завантаження…'));
+  showView(section);
+
+  await dataReady; // чекаємо, поки база відкрита (і заповнена при першому запуску)
+  const numericId = Number(id);
+  let entry;
+  try {
+    entry = vm.storageError
+      ? vm.entries.find(e => e.id === numericId)
+      : await getItem(numericId);
+  } catch (error) {
+    entry = vm.entries.find(e => e.id === numericId); // некоректний id або збій бази
+  }
+  if (token !== renderToken) return; // користувач уже пішов на іншу сторінку
+
+  section.replaceChildren(makeElement('h2', 'Запис настрою'));
+  if (!entry) {
+    section.append(
+      makeElement('p', `Запис №${id} не знайдено.`),
+      makeLink('← До історії', '/history')
+    );
+    return;
+  }
+
+  const holder = document.createElement('div');
+  holder.className = 'cards cards--single';
+  renderCards(holder, [{
+    mood: entry.mood,
+    label: `${MOOD_EMOJIS[entry.mood - 1]} ${moodToLabel(entry.mood)}`,
+    title: formatDate(entry.date),
+    text: entry.note || 'Без нотатки',
+    meta: `Запис №${entry.id}`
+  }]);
+  section.append(holder, makeLink('← До історії', '/history'));
+}
+
+// Сторінка «Не знайдено»: простий екран з посиланням на головну замість порожнього вікна.
+function renderNotFound(path) {
+  const section = document.createElement('section');
+  section.append(
+    makeElement('h2', 'Сторінку не знайдено'),
+    makeElement('p', `Адреси «${path}» у застосунку немає.`),
+    makeLink('На головну', '/')
+  );
+  showView(section);
+}
+
+// Таблиця маршрутів: патерн шляху → заголовок вкладки → функція-сторінка.
+// «:id» у патерні — параметр, його значення передається у view-функцію.
+const routes = [
+  { path: '/', title: 'Головна', view: renderHome },
+  { path: '/history', title: 'Історія', view: renderHistory },
+  { path: '/history/:id', title: 'Запис настрою', view: renderEntryDetail },
+  { path: '/stats', title: 'Статистика', view: renderStats },
+  { path: '/server', title: 'Записи із сервера', view: renderRemote }
+];
+
+// Порівнює шлях з патернами по сегментах (розбиття по «/»); витягує параметри.
+// Повертає { route, params } або null, якщо жоден маршрут не підійшов (сторінка 404).
+function matchRoute(path) {
+  const pathParts = path.split('/').filter(Boolean);
+  for (const route of routes) {
+    const routeParts = route.path.split('/').filter(Boolean);
+    if (routeParts.length !== pathParts.length) continue;
+    const params = {};
+    const isMatch = routeParts.every((part, i) => {
+      if (part.startsWith(':')) {
+        params[part.slice(1)] = decodeURIComponent(pathParts[i]);
+        return true;
+      }
+      return part === pathParts[i];
+    });
+    if (isMatch) return { route, params };
+  }
+  return null;
+}
+
+// Переходить на маршрут: змінює хеш, а подія hashchange викличе render().
+function navigate(path) {
+  location.hash = path;
+}
+
+// Позначає в меню поточний розділ (для /history/5 активним лишається «Історія»).
+function updateActiveLink(path) {
+  const section = `/${path.split('/').filter(Boolean)[0] || ''}`;
+  navLinks.forEach(link => {
+    const isActive = link.getAttribute('href') === `#${section}`;
+    if (isActive) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+}
+
+// Головна функція роутера: визначає шлях → знаходить маршрут → викликає його view-функцію.
+function render() {
+  renderToken++;
+  const path = location.hash.slice(1) || '/';
+
+  // Йдемо зі сторінки з графіком — зупиняємо цикл анімації, він більше не потрібен.
+  cancelAnimationFrame(chartFrameId);
+  chartFrameId = null;
+
+  const match = matchRoute(path);
+  if (match) {
+    document.title = `${match.route.title} · Трекер настрою`;
+    match.route.view(match.params);
+  } else {
+    document.title = 'Не знайдено · Трекер настрою';
+    renderNotFound(path);
+  }
+  updateActiveLink(path);
+}
+
+// Клієнтська навігація: клік по посиланню з data-link не перезавантажує сторінку.
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[data-link]');
+  if (!link) return;
+  event.preventDefault();
+  navigate(link.getAttribute('href').replace(/^#/, ''));
+});
+
+// Кнопки «назад»/«вперед» та ручна зміна адреси змінюють хеш — перемальовуємо сторінку.
+window.addEventListener('hashchange', render);
+render();

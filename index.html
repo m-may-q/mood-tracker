@@ -12,31 +12,88 @@
 <body>
   <header>
     <h1>Трекер настрою</h1>
+    <!-- Меню SPA: посилання з data-link обробляє клієнтський роутер (hash-маршрути), сторінка не перезавантажується. -->
+    <nav aria-label="Основна навігація">
+      <a href="#/" data-link>Головна</a>
+      <a href="#/history" data-link>Історія</a>
+      <a href="#/stats" data-link>Статистика</a>
+      <a href="#/server" data-link>Із сервера</a>
+    </nav>
+    <p id="storage-status" class="storage-status" role="alert"></p>
   </header>
 
   <div class="layout">
-    <main>
-      <section id="add-mood">
-        <h2>Відмітити настрій</h2>
-        <form id="mood-form">
-          <label for="mood-date">Дата</label>
-          <input type="date" id="mood-date" name="date" required>
+    <!-- Єдиний контейнер, у який роутер виводить усі «сторінки» застосунку. -->
+    <main id="app" tabindex="-1">
+      <noscript>Для роботи застосунку потрібен JavaScript.</noscript>
+    </main>
 
-          <label for="mood-value">Настрій (число від 1 до 5)</label>
-          <input type="number" id="mood-value" name="mood" min="1" max="5" required>
-          <p class="form-help" id="mood-help">1 — жахливий, 2 — поганий, 3 — нейтральний, 4 — добрий, 5 — чудовий</p>
-          <p class="form-error" id="mood-error" aria-live="polite"></p>
+    <aside>
+      <h2>Підсумок</h2>
+      <p id="entries-count">Усього записів: 0</p>
+      <p id="avg-mood">Середній настрій: —</p>
+    </aside>
+  </div>
 
-          <label for="mood-note">Нотатка</label>
-          <input type="text" id="mood-note" name="note" maxlength="200" placeholder="Що вплинуло на настрій сьогодні?">
-          <p class="form-help" id="note-counter" aria-live="polite">Залишилось символів: 200</p>
+  <footer>
+    <p>Навчальний проєкт «Трекер настрою» · Програмування веб-застосувань, ФІОТ КПІ · 2026</p>
+  </footer>
 
-          <button type="submit">Зберегти запис</button>
-        </form>
-      </section>
+  <!-- Сховище «сторінок»: роутер переносить звідси потрібну секцію в #app. Секції створено один раз,
+       тому введений у форму текст не губиться при переході між сторінками. -->
+  <div id="view-store" hidden>
+    <!-- Маршрут «/»: форма швидкого додавання запису -->
+    <section id="add-mood">
+      <h2>Відмітити настрій</h2>
+      <form id="mood-form">
+        <label for="mood-date">Дата</label>
+        <input type="date" id="mood-date" name="date" required>
+
+        <label for="mood-value">Настрій (число від 1 до 5)</label>
+        <input type="number" id="mood-value" name="mood" min="1" max="5" required>
+        <p class="form-help" id="mood-help">1 — жахливий, 2 — поганий, 3 — нейтральний, 4 — добрий, 5 — чудовий</p>
+        <p class="form-error" id="mood-error" aria-live="polite"></p>
+
+        <label for="mood-note">Нотатка</label>
+        <input type="text" id="mood-note" name="note" maxlength="200" placeholder="Що вплинуло на настрій сьогодні?">
+        <p class="form-help" id="note-counter" aria-live="polite">Залишилось символів: 200</p>
+
+        <button type="submit">Зберегти запис</button>
+      </form>
+      <p id="save-status" class="save-status" role="status" hidden>Запис збережено. <a href="#/history" data-link>Переглянути історію</a></p>
+    </section>
+
+    <!-- Маршрут «/history»: повна історія (Vue-компонент MoodEntry, дані з IndexedDB) -->
+    <section id="history">
+      <h2>Історія записів</h2>
+      <div class="cards" id="mood-history">
+        <mood-entry
+          v-for="entry in sortedEntries"
+          :key="entry.id"
+          :entry-id="entry.id"
+          :date="entry.date"
+          :mood="entry.mood"
+          :note="entry.note"
+        ></mood-entry>
+      </div>
+    </section>
+
+    <!-- Маршрут «/stats»: середнє значення за період і Canvas-графік динаміки -->
+    <section id="stats-view">
+      <h2>Статистика за період</h2>
+      <div class="period-controls">
+        <label for="stats-from">Від</label>
+        <input type="date" id="stats-from">
+        <label for="stats-to">До</label>
+        <input type="date" id="stats-to">
+        <button type="button" id="stats-reset">Увесь час</button>
+      </div>
+      <p class="chart-caption">Порожні поля означають, що межі періоду немає.</p>
+      <p id="stats-message" class="stats-message" aria-live="polite"></p>
+      <ul id="stats-list" class="stats-list"></ul>
 
       <section id="chart-section">
-        <h2>Динаміка настрою</h2>
+        <h3>Динаміка настрою</h3>
         <div class="chart-controls">
           <label for="chart-count">Показати останніх записів:</label>
           <select id="chart-count">
@@ -49,42 +106,16 @@
         <canvas id="mood-chart" width="560" height="300" role="img" aria-label="Графік динаміки настрою"></canvas>
         <p class="chart-caption" id="chart-caption" aria-live="polite"></p>
       </section>
+    </section>
 
-      <section id="history">
-        <h2>Історія записів</h2>
-        <p id="storage-status" class="storage-status" role="alert"></p>
-
-        <!-- Контейнер змонтовано як застосунок Vue (практикум 10): список будує компонент MoodEntry.
-             Статичні картки з практикуму 2 прибрано — їх замінює v-for. -->
-        <div class="cards" id="mood-history">
-          <mood-entry
-            v-for="entry in sortedEntries"
-            :key="entry.id"
-            :date="entry.date"
-            :mood="entry.mood"
-            :note="entry.note"
-          ></mood-entry>
-        </div>
-      </section>
-
-      <section id="remote">
-        <h2>Записи із сервера</h2>
-        <button type="button" id="refresh-remote">Оновити</button>
-        <p id="remote-status" class="remote-status" role="status" aria-live="polite">Завантаження…</p>
-        <div class="cards" id="remote-history"></div>
-      </section>
-    </main>
-
-    <aside>
-      <h2>Статистика</h2>
-      <p id="entries-count">Усього записів: 3</p>
-      <p id="avg-mood">Середній настрій: —</p>
-    </aside>
+    <!-- Маршрут «/server»: записи з API (практикум 9) -->
+    <section id="remote">
+      <h2>Записи із сервера</h2>
+      <button type="button" id="refresh-remote">Оновити</button>
+      <p id="remote-status" class="remote-status" role="status" aria-live="polite">Завантаження…</p>
+      <div class="cards" id="remote-history"></div>
+    </section>
   </div>
-
-  <footer>
-    <p>Навчальний проєкт «Трекер настрою» · Програмування веб-застосувань, ФІОТ КПІ · 2026</p>
-  </footer>
 
 </body>
 </html>

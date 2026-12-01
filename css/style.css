@@ -374,3 +374,132 @@ footer {
   font-size: 0.875rem;
   color: #3d3748; /* контраст ≥4.5:1 на фоні сторінки */
 }
+
+/* ===== SPA: меню, статуси й сторінки (практикум 13) ===== */
+header nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+header nav a {
+  padding: 8px 16px;
+  border: 1px solid #d8cdec;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.6);
+  color: var(--color-primary-dark);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+header nav a:hover {
+  background-color: #ffffff;
+}
+
+header nav a[aria-current="page"] {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: #ffffff; /* білий на #5b4a8a — контраст ≥4.5:1 */
+}
+
+header nav a:focus-visible,
+.card__link:focus-visible,
+.save-status a:focus-visible {
+  outline: 3px solid var(--color-primary-dark);
+  outline-offset: 2px;
+}
+
+/* Повідомлення про помилку сховища тепер у шапці — видно на будь-якій сторінці. */
+header .storage-status {
+  margin: 12px 0 0;
+}
+
+.save-status {
+  margin: 12px 0 0;
+  color: #1f4d33; /* контраст ≥4.5:1 на фоні сторінки */
+  font-weight: 600;
+}
+
+.save-status a {
+  color: var(--color-primary-dark);
+}
+
+.card__link {
+  display: inline-block;
+  margin-top: 8px;
+  color: inherit;
+  font-weight: 600;
+}
+
+.cards--single {
+  margin-bottom: 16px;
+}
+
+.period-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.period-controls input {
+  padding: 8px 12px;
+  border: 1px solid var(--color-secondary-border);
+  border-radius: 8px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+#stats-view button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 8px;
+  background-color: var(--color-primary);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#stats-view button:hover {
+  background-color: var(--color-primary-hover);
+}
+
+.stats-message {
+  margin: 12px 0 4px;
+  font-weight: 600;
+}
+
+.stats-message.is-error {
+  color: #8c1d1d; /* контраст ≥4.5:1 на фоні сторінки */
+}
+
+.stats-list {
+  margin: 0 0 24px;
+  padding: 12px 20px;
+  list-style: none;
+  background-color: var(--color-accent-bg);
+  border-radius: 12px;
+}
+
+.stats-list:empty {
+  display: none;
+}
+
+.stats-list li {
+  padding: 6px 0;
+}
+
+#chart-section {
+  margin-top: 8px;
+}
+
+/* Посилання всередині сторінок SPA (наприклад, «← До історії», «На головну») у кольорі проєкту. */
+main a {
+  color: var(--color-primary-dark); /* #4a3b6b на #faf7fb — контраст ≥4.5:1 */
+  font-weight: 600;
+}
