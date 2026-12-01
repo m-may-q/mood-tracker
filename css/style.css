@@ -324,3 +324,53 @@ footer {
 .storage-status:empty {
   display: none;
 }
+
+/* ===== Canvas-графік динаміки настрою (практикум 12) ===== */
+.chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.chart-controls select {
+  padding: 8px 12px;
+  border: 1px solid var(--color-secondary-border);
+  border-radius: 8px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+}
+
+#chart-section button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 8px;
+  background-color: var(--color-primary);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#chart-section button:hover {
+  background-color: var(--color-primary-hover);
+}
+
+/* Полотно має фіксовані width/height в HTML; CSS лише масштабує його під ширину контейнера. */
+#mood-chart {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-secondary-border);
+  border-radius: 12px;
+}
+
+.chart-caption {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  color: #3d3748; /* контраст ≥4.5:1 на фоні сторінки */
+}

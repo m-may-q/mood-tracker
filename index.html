@@ -35,6 +35,21 @@
         </form>
       </section>
 
+      <section id="chart-section">
+        <h2>Динаміка настрою</h2>
+        <div class="chart-controls">
+          <label for="chart-count">Показати останніх записів:</label>
+          <select id="chart-count">
+            <option value="5">5</option>
+            <option value="7" selected>7</option>
+            <option value="10">10</option>
+          </select>
+          <button type="button" id="chart-replay">Повторити анімацію</button>
+        </div>
+        <canvas id="mood-chart" width="560" height="300" role="img" aria-label="Графік динаміки настрою"></canvas>
+        <p class="chart-caption" id="chart-caption" aria-live="polite"></p>
+      </section>
+
       <section id="history">
         <h2>Історія записів</h2>
         <p id="storage-status" class="storage-status" role="alert"></p>

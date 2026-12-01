@@ -1,4 +1,5 @@
-// Практична робота №11 (етап 2) — IndexedDB замість localStorage, варіант 3: трекер настрою.
+// Практична робота №12 — Canvas-графік динаміки настрою, варіант 3: трекер настрою.
+// Практикум 11 — IndexedDB замість localStorage; дані для графіка беремо з того самого масиву записів.
 // Практикум 10 — бібліотеки й фреймворки (Vue 3).
 // Вибрано Vue 3 (CDN, без збірки): шаблон близький до звичайного HTML, не потрібні JSX і Babel,
 // а computed-властивості точно відповідають завданню про похідне значення emoji.
@@ -136,6 +137,239 @@ const MoodEntry = {
     </article>`
 };
 
+// ===== Практикум 12: Canvas-графік динаміки настрою =====
+
+// Полотно графіка (розміри width/height задано в розмітці), 2D-контекст і елементи керування.
+const chartCanvas = document.querySelector('#mood-chart');
+const chartCtx = chartCanvas.getContext('2d');
+const chartCountSelect = document.querySelector('#chart-count');
+const chartReplayButton = document.querySelector('#chart-replay');
+const chartCaption = document.querySelector('#chart-caption');
+
+const CHART_PADDING = { left: 48, right: 28, top: 28, bottom: 52 };
+const CHART_DURATION = 900; // тривалість «малювання» лінії, мс
+
+let chartRecords = [];   // останні N записів, які зараз показано на графіку
+let chartFrameId = null; // id запланованого кадру requestAnimationFrame (null — анімації немає)
+let chartHoverIndex = -1; // індекс точки під курсором (-1 — немає)
+
+// Читає значення CSS-змінної (кольори графіка беремо з тих самих токенів, що й решта сторінки).
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// Плавне сповільнення в кінці анімації.
+const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+
+// Беремо з масиву записів останні n за датою (від старих до нових) — саме в такому порядку їх малюємо.
+function lastRecords(records, n) {
+  return [...records]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+    .slice(-n);
+}
+
+// Перетворює запис у координати точки на полотні: настрій 1–5 → вісь Y, порядок запису → вісь X.
+function chartPoint(record, index, total) {
+  const plotWidth = chartCanvas.width - CHART_PADDING.left - CHART_PADDING.right;
+  const plotHeight = chartCanvas.height - CHART_PADDING.top - CHART_PADDING.bottom;
+  const x = total === 1
+    ? CHART_PADDING.left + plotWidth / 2
+    : CHART_PADDING.left + (plotWidth * index) / (total - 1);
+  const y = CHART_PADDING.top + (plotHeight * (5 - record.mood)) / 4;
+  return { x, y };
+}
+
+// Сітка, підписи рівнів настрою (вісь Y) і дат (вісь X): малюються в кожному кадрі.
+function drawChartGrid() {
+  const ctx = chartCtx;
+  const { width, height } = chartCanvas;
+  ctx.font = '15px system-ui, sans-serif';
+  ctx.fillStyle = '#3d3748';
+  ctx.strokeStyle = '#d9d4e2';
+  ctx.lineWidth = 1;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+
+  for (let level = 1; level <= 5; level++) {
+    const y = CHART_PADDING.top + ((height - CHART_PADDING.top - CHART_PADDING.bottom) * (5 - level)) / 4;
+    ctx.beginPath();
+    ctx.moveTo(CHART_PADDING.left, y);
+    ctx.lineTo(width - CHART_PADDING.right, y);
+    ctx.stroke();
+    ctx.fillText(String(level), CHART_PADDING.left - 10, y);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  chartRecords.forEach((record, index) => {
+    const { x } = chartPoint(record, index, chartRecords.length);
+    const label = new Date(record.date).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
+    ctx.fillText(label, x, height - CHART_PADDING.bottom + 12);
+  });
+}
+
+// Підказка біля точки під курсором: дата, число й назва настрою.
+function drawChartTooltip(point, record) {
+  const ctx = chartCtx;
+  const text = `${formatDate(record.date)} · ${record.mood} — ${moodToLabel(record.mood)}`;
+  ctx.font = '600 15px system-ui, sans-serif';
+  const boxWidth = ctx.measureText(text).width + 20;
+  const boxHeight = 30;
+  const boxX = Math.min(Math.max(point.x - boxWidth / 2, 6), chartCanvas.width - boxWidth - 6);
+  const boxY = point.y - boxHeight - 14 < 4 ? point.y + 14 : point.y - boxHeight - 14;
+
+  ctx.fillStyle = '#2e2a35';
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 8);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, boxX + boxWidth / 2, boxY + boxHeight / 2);
+}
+
+// Малює один кадр. progress (0…1) — яку частину ламаної вже «проведено»; 1 — графік повністю готовий.
+function drawChartFrame(progress) {
+  const ctx = chartCtx;
+  ctx.clearRect(0, 0, chartCanvas.width, chartCanvas.height);
+
+  if (chartRecords.length === 0) {
+    ctx.fillStyle = '#3d3748';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Поки немає записів для графіка', chartCanvas.width / 2, chartCanvas.height / 2);
+    return;
+  }
+
+  drawChartGrid();
+
+  const total = chartRecords.length;
+  const points = chartRecords.map((record, index) => chartPoint(record, index, total));
+  const reach = progress * (total - 1); // скільки відрізків ламаної вже пройдено
+
+  // Ламана лінія по точках: повні відрізки + частина поточного.
+  if (total > 1) {
+    ctx.save();
+    ctx.strokeStyle = cssVar('--color-primary') || '#5b4a8a';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < total; i++) {
+      if (reach >= i) {
+        ctx.lineTo(points[i].x, points[i].y);
+      } else if (reach > i - 1) {
+        const part = reach - (i - 1);
+        ctx.lineTo(
+          points[i - 1].x + (points[i].x - points[i - 1].x) * part,
+          points[i - 1].y + (points[i].y - points[i - 1].y) * part
+        );
+        break;
+      } else {
+        break;
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Точки: кольори беремо з палітри рівнів настрою; точка з'являється, коли лінія до неї дійшла.
+  points.forEach((point, index) => {
+    if (total > 1 && reach < index) return;
+    const key = MOOD_KEYS[chartRecords[index].mood - 1];
+    const radius = (index === chartHoverIndex ? 9 : 7) * (total === 1 ? Math.max(progress, 0.01) : 1);
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = cssVar(`--mood-${key}-bg`);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = cssVar(`--mood-${key}-fg`);
+    ctx.stroke();
+  });
+
+  if (progress >= 1 && chartHoverIndex >= 0) {
+    drawChartTooltip(points[chartHoverIndex], chartRecords[chartHoverIndex]);
+  }
+}
+
+// Цикл анімації: requestAnimationFrame викликає step перед кожним перемальовуванням екрана.
+// У кожному кадрі рахуємо прогрес за часом, чистимо полотно (clearRect у drawChartFrame) і малюємо знову.
+// Коли прогрес досяг 1 — нового кадру не замовляємо: цикл зупиняється й не навантажує сторінку.
+function animateChart() {
+  cancelAnimationFrame(chartFrameId); // не запускаємо два цикли одночасно
+  chartFrameId = null;
+
+  // Якщо користувач просить менше анімацій у системі — показуємо одразу готовий графік.
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    drawChartFrame(1);
+    return;
+  }
+
+  const startTime = performance.now();
+  function step(now) {
+    const t = Math.min(Math.max((now - startTime) / CHART_DURATION, 0), 1);
+    drawChartFrame(easeOutCubic(t));
+    chartFrameId = t < 1 ? requestAnimationFrame(step) : null;
+  }
+  chartFrameId = requestAnimationFrame(step);
+}
+
+// Оновлює графік під поточні дані: бере останні N записів (N — з поля вибору) і запускає анімацію.
+// Викликається при завантаженні даних, додаванні запису, зміні N і по кнопці «Повторити анімацію».
+function updateChart(records) {
+  chartRecords = lastRecords(records, Number(chartCountSelect.value));
+  chartHoverIndex = -1;
+
+  if (chartRecords.length === 0) {
+    cancelAnimationFrame(chartFrameId);
+    chartFrameId = null;
+    drawChartFrame(1);
+    chartCaption.textContent = 'Додайте перший запис, і тут з\'явиться графік.';
+    chartCanvas.setAttribute('aria-label', 'Графік динаміки настрою: записів поки немає');
+    return;
+  }
+
+  const summary = chartRecords.map(r => `${formatDate(r.date)} — ${r.mood}`).join('; ');
+  chartCaption.textContent = `Показано останніх записів: ${chartRecords.length} з ${records.length}. Рівні: 1 — жахливий, 5 — чудовий.`;
+  chartCanvas.setAttribute('aria-label', `Графік динаміки настрою. ${summary}`);
+  animateChart();
+}
+
+// Керування: вибір кількості записів, повтор анімації та підказка при наведенні миші на точку.
+chartCountSelect.addEventListener('change', () => updateChart(vm.entries));
+chartReplayButton.addEventListener('click', () => {
+  if (chartRecords.length > 0) animateChart();
+});
+
+chartCanvas.addEventListener('mousemove', event => {
+  if (chartFrameId !== null || chartRecords.length === 0) return; // під час малювання підказок немає
+
+  // Переводимо координати миші в координати полотна (полотно може бути масштабоване CSS).
+  const rect = chartCanvas.getBoundingClientRect();
+  const scale = chartCanvas.width / rect.width;
+  const mouseX = (event.clientX - rect.left) * scale;
+  const mouseY = (event.clientY - rect.top) * scale;
+
+  let nearest = -1;
+  chartRecords.forEach((record, index) => {
+    const point = chartPoint(record, index, chartRecords.length);
+    if (Math.hypot(point.x - mouseX, point.y - mouseY) <= 16) nearest = index;
+  });
+
+  if (nearest !== chartHoverIndex) {
+    chartHoverIndex = nearest;
+    chartCanvas.style.cursor = nearest >= 0 ? 'pointer' : 'default';
+    drawChartFrame(1);
+  }
+});
+
+chartCanvas.addEventListener('mouseleave', () => {
+  if (chartHoverIndex !== -1) {
+    chartHoverIndex = -1;
+    drawChartFrame(1);
+  }
+});
+
 // ===== Практикум 11, етап 2: IndexedDB =====
 
 // Схема: база MoodDB (версія 1), одне сховище moodEntries, keyPath 'id' з автоінкрементом.
@@ -260,6 +494,7 @@ const app = Vue.createApp({
     entries: {
       handler(records) {
         updateSummary(records);
+        updateChart(records); // нові дані → графік малюється заново
       },
       deep: true,
       immediate: true
